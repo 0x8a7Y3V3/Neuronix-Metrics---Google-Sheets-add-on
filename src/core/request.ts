@@ -1,4 +1,4 @@
-import type { ClientConfig, HttpRequest, HttpResponse, Outcome } from "./types";
+import type { ClientConfig, HttpRequest, HttpResponse, Outcome, Quota } from "./types";
 import type { DatasetDef } from "./datasets";
 
 export function authHeaderValue(cfg: ClientConfig, key: string): string {
@@ -41,38 +41,66 @@ function retryAfterMs(res: HttpResponse): number | undefined {
   return Math.min(seconds, 60) * 1000;
 }
 
-function messageFrom(body: string, key: string): string {
+interface ErrorInfo {
+  code: string;
+  message: string;
+  retryable?: boolean;
+}
+
+/** Reads the error details the API sends, in either the nested or the flat form. */
+function errorInfo(body: string, key: string): ErrorInfo {
   try {
     const parsed: unknown = JSON.parse(body);
     if (parsed && typeof parsed === "object") {
       const o = parsed as Record<string, unknown>;
-      for (const field of ["detail", "error", "message"]) {
-        const v = o[field];
-        if (typeof v === "string" && v) return redact(v, key).slice(0, 200);
-      }
+      const nested = o.error && typeof o.error === "object" ? (o.error as Record<string, unknown>) : null;
+      const code = nested && typeof nested.code === "string" ? nested.code : "";
+      const retryable = nested && typeof nested.retryable === "boolean" ? nested.retryable : undefined;
+      const candidates = [nested?.message, o.detail, o.error, o.message];
+      const text = candidates.find((v): v is string => typeof v === "string" && v.length > 0) ?? "";
+      return { code, message: redact(text, key).slice(0, 200), retryable };
     }
   } catch {
     // not JSON
   }
-  return "";
+  return { code: "", message: "" };
+}
+
+/** Units left, from the API's quota headers, when it sends them. */
+export function quotaFrom(res: HttpResponse): Quota | undefined {
+  const remaining = Number(headerValue(res.headers, "x-neuronix-quota-remaining"));
+  if (headerValue(res.headers, "x-neuronix-quota-remaining") === undefined || !Number.isFinite(remaining)) return undefined;
+  const reset = headerValue(res.headers, "x-neuronix-quota-reset");
+  return reset ? { remaining, reset } : { remaining };
 }
 
 /** Turns an HTTP answer into what the importer should do next. */
 export function classifyResponse(res: HttpResponse, key: string): Outcome {
   const s = res.status;
+  const quota = quotaFrom(res);
   if (s >= 200 && s < 300) {
     try {
-      return { kind: "ok", data: JSON.parse(res.body) as unknown };
+      const data = JSON.parse(res.body) as unknown;
+      return quota ? { kind: "ok", data, quota } : { kind: "ok", data };
     } catch {
       return { kind: "error", code: "bad-response", message: "The answer was not valid JSON." };
     }
   }
-  const message = messageFrom(res.body, key);
+  const info = errorInfo(res.body, key);
+  const message = info.message;
   if (s === 401) return { kind: "auth", code: "unauthorized", message: message || "The API key was not accepted." };
   if (s === 403) return { kind: "auth", code: "forbidden", message: message || "The API key may not read this data." };
-  if (s === 402) return { kind: "quota", message: message || "The plan's units are used up." };
+  const quotaOut = (): Outcome => ({
+    kind: "quota",
+    message: message || "This key does not have enough units left this month.",
+    ...(quota ? { quota } : {}),
+  });
+  if (s === 402) return quotaOut();
   if (s === 404) return { kind: "not-found" };
-  if (s === 429) return { kind: "retry", reason: "rate-limit", retryAfterMs: retryAfterMs(res) };
+  if (s === 429) {
+    if (info.code === "API_QUOTA_EXHAUSTED" || info.retryable === false) return quotaOut();
+    return { kind: "retry", reason: "rate-limit", retryAfterMs: retryAfterMs(res) };
+  }
   if (s === 0) return { kind: "retry", reason: "network" };
   if (s >= 500) return { kind: "retry", reason: "server", retryAfterMs: retryAfterMs(res) };
   return { kind: "error", code: `http-${s}`, message: message || `The API answered with status ${s}.` };

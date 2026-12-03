@@ -77,10 +77,17 @@ export interface Runtime {
   limits: Limits;
 }
 
+export interface Quota {
+  /** Units left this period, as the API reported it */
+  remaining: number;
+  /** When the period resets (ISO time), if reported */
+  reset?: string;
+}
+
 export type Outcome =
-  | { kind: "ok"; data: unknown }
+  | { kind: "ok"; data: unknown; quota?: Quota }
   | { kind: "not-found" }
   | { kind: "auth"; code: "unauthorized" | "forbidden"; message: string }
-  | { kind: "quota"; message: string }
+  | { kind: "quota"; message: string; quota?: Quota }
   | { kind: "retry"; reason: "rate-limit" | "server" | "network"; retryAfterMs?: number }
   | { kind: "error"; code: string; message: string };

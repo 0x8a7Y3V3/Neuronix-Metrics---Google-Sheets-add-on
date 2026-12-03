@@ -242,12 +242,13 @@
 
       // Fetches all tickers chunk by chunk; each chunk is one short server call.
       function fetchChunks(dataset, tickers, fresh, label) {
-        var result = { statuses: [], units: 0, unitsKnown: true, fatal: null };
+        var result = { statuses: [], units: 0, unitsKnown: true, fatal: null, quota: null };
         function step(offset) {
           if (state.stop || offset >= tickers.length) return Promise.resolve(result);
           return call("sidebarImportChunk", dataset, tickers, offset, fresh).then(function (r) {
             result.statuses = result.statuses.concat(r.statuses);
             if (r.unitsUsed === null) result.unitsKnown = false; else result.units += r.unitsUsed;
+            if (r.quota) result.quota = r.quota;
             progress(r.next, tickers.length, label);
             if (r.fatal) { result.fatal = r.fatal; return result; }
             return r.done ? result : step(r.next);
@@ -266,7 +267,8 @@
       }
 
       function unitsText(res) {
-        return res.unitsKnown ? "Used " + res.units + " units." : "Units used: not published for this dataset.";
+        var used = res.unitsKnown ? "Used " + res.units + " units." : "Units used: not published for this dataset.";
+        return res.quota ? used + " " + res.quota.remaining.toLocaleString("en-US") + " units left this month." : used;
       }
 
       function writeWithConfirm(fn) {

@@ -60,3 +60,41 @@ describe("classifyResponse", () => {
     expect(redact("x secretkey y", "secretkey")).toBe("x [key] y");
   });
 });
+
+describe("the API's own error and quota format", () => {
+  const body = (code: string, retryable: boolean) => ({
+    schema_version: 1,
+    error: { code, message: `${code} happened`, retryable },
+    meta: { units_charged: 0 },
+  });
+
+  it("treats used-up units as final, not as a rate limit to retry", () => {
+    const res = json(429, body("API_QUOTA_EXHAUSTED", false), { "X-Neuronix-Quota-Remaining": "3", "X-Neuronix-Quota-Reset": "2027-01-01T00:00:00Z" });
+    expect(classifyResponse(res, rt.key)).toEqual({
+      kind: "quota",
+      message: "API_QUOTA_EXHAUSTED happened",
+      quota: { remaining: 3, reset: "2027-01-01T00:00:00Z" },
+    });
+  });
+
+  it("retries a real rate limit and reads the nested message elsewhere", () => {
+    expect(classifyResponse(json(429, body("API_RATE_LIMITED", true), { "Retry-After": "12" }), rt.key)).toEqual({
+      kind: "retry",
+      reason: "rate-limit",
+      retryAfterMs: 12000,
+    });
+    expect(classifyResponse(json(403, body("SUBSCRIPTION_REQUIRED", false)), rt.key)).toMatchObject({
+      kind: "auth",
+      code: "forbidden",
+      message: "SUBSCRIPTION_REQUIRED happened",
+    });
+  });
+
+  it("reports units left on success", () => {
+    expect(classifyResponse(json(200, { a: 1 }, { "x-neuronix-quota-remaining": "9876" }), rt.key)).toEqual({
+      kind: "ok",
+      data: { a: 1 },
+      quota: { remaining: 9876 },
+    });
+  });
+});

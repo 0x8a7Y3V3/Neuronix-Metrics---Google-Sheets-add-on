@@ -4,7 +4,7 @@ import { cacheGet, fetchAll, now } from "./effects";
 import { fetchMany, loadPacer, savePacer } from "./fetcher";
 import { classifyResponse, datasetRequest, probeRequest } from "./request";
 import { buildTable, type TableData, type TickerStatus } from "./table";
-import type { DatasetId, Runtime, Step } from "./types";
+import type { DatasetId, Quota, Runtime, Step } from "./types";
 
 export interface ImportRequest {
   dataset: DatasetId;
@@ -33,6 +33,8 @@ export interface ChunkResult {
   fatal?: { code: string; message: string };
   /** Units used by this chunk; null when the dataset's price is not known */
   unitsUsed: number | null;
+  /** Units left, as last reported by the API in this chunk */
+  quota?: Quota;
 }
 
 export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
@@ -79,6 +81,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
 
   let fatal: ChunkResult["fatal"];
   let fetchedOk = 0;
+  let quota: Quota | undefined;
   if (misses.length > 0) {
     const history = yield* loadPacer();
     const outcomes = yield* fetchMany(
@@ -93,6 +96,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
       const ticker = slice[i] as string;
       const o = outcomes[j];
       if (!o) continue;
+      if ((o.kind === "ok" || o.kind === "quota") && o.quota) quota = o.quota;
       if (o.kind === "ok") {
         fetchedOk++;
         const kept = yield* writeCached(keys[i] as string, o.data, ds.ttlSeconds);
@@ -119,6 +123,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
     done: next >= req.tickers.length || fatal !== undefined,
     fatal,
     unitsUsed: ds.unitsPerTicker === null ? null : fetchedOk * ds.unitsPerTicker,
+    ...(quota ? { quota } : {}),
   };
 }
 
@@ -163,6 +168,11 @@ export function* assembleTable(rt: Runtime, req: ImportRequest, statuses: Ticker
 export interface ConnectionCheck {
   ok: boolean;
   message: string;
+  quota?: Quota;
+}
+
+function unitsLeft(q: Quota | undefined): string {
+  return q ? ` ${q.remaining.toLocaleString("en-US")} units left this month.` : "";
 }
 
 /** One request that tells whether the key is accepted. */
@@ -171,10 +181,11 @@ export function* testConnection(rt: Runtime): Step<ConnectionCheck> {
   const o = classifyResponse(res ?? { status: 0, headers: {}, body: "" }, rt.key);
   switch (o.kind) {
     case "ok":
+      return { ok: true, message: `Connected. The key was accepted.${unitsLeft(o.quota)}`, ...(o.quota ? { quota: o.quota } : {}) };
     case "not-found":
       return { ok: true, message: "Connected. The key was accepted." };
     case "quota":
-      return { ok: true, message: "Connected, but this key has no units left this month." };
+      return { ok: true, message: "Connected, but this key does not have enough units left this month." };
     case "auth":
       return { ok: false, message: o.message };
     case "retry":

@@ -124,3 +124,13 @@ describe("testConnection", () => {
     expect(runSync(testConnection(runtime()), host.handle).ok).toBe(ok);
   });
 });
+
+describe("units left", () => {
+  it("passes the API's units-left figure through a chunk and the connection check", () => {
+    const host = new FakeHost((r) => ({ ...api(r), headers: { "X-Neuronix-Quota-Remaining": "4321" } }));
+    const out = runSync(importChunk(runtime(), { dataset: "ratios", tickers: ["AAA"] }, 0), host.handle);
+    expect(out.quota).toEqual({ remaining: 4321 });
+    const check = runSync(testConnection(runtime()), new FakeHost(() => json(200, {}, { "X-Neuronix-Quota-Remaining": "4321" })).handle);
+    expect(check.message).toBe("Connected. The key was accepted. 4,321 units left this month.");
+  });
+});
