@@ -50,6 +50,10 @@ so a recalculation does not spend units again.
 | `=NEURONIX_HISTORY(ticker, [start], [end])` | Daily prices with a header row. Dates may be cells or `YYYY-MM-DD`; the default is the last year. |
 | `=NEURONIX_TABLE(ticker, dataset, [options…])` | Any dataset as a table, with options in the order the sidebar shows them. |
 
+A first financials fetch can take longer than the 30 seconds Google gives a formula, so
+formulas read financials only from the cache: import them once from the sidebar, and
+`NEURONIX_TABLE(ticker, "financials")` then works for six hours.
+
 ## Manual test checklist
 
 - [ ] A valid key shows "connected"; a wrong key shows an error and is not saved.

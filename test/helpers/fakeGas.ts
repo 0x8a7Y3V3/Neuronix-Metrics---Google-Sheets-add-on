@@ -95,8 +95,12 @@ export function fakeGas(respond: (url: string) => { status: number; body: unknow
   const globals = {
     console,
     UrlFetchApp: {
-      fetchAll: (reqs: Array<FetchCall["params"] & { url: string }>) =>
-        reqs.map((p) => (fetches.push({ url: p.url, params: p }), toResponse(p.url))),
+      fetchAll: (reqs: Array<FetchCall["params"] & { url: string }>) => {
+        reqs.forEach((p) => fetches.push({ url: p.url, params: p }));
+        // A status of -1 stands for a request that never got an answer.
+        if (reqs.some((p) => respond(p.url).status === -1)) throw new Error("Timeout");
+        return reqs.map((p) => toResponse(p.url));
+      },
       fetch: (url: string, params: FetchCall["params"]) => (fetches.push({ url, params }), toResponse(url)),
     },
     CacheService: {

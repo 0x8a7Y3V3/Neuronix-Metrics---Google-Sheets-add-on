@@ -4,7 +4,7 @@ import type { CacheEntry, DatasetId, Step } from "./types";
 /** Largest value written under one cache key, in characters. */
 export const PART_CHARS = 80_000;
 /** Most parts one cached result may use. */
-export const MAX_PARTS = 20;
+export const MAX_PARTS = 30;
 
 /** Cache key of one ticker's answer; `signature` holds the request options. */
 export function cacheKey(dataset: DatasetId, ticker: string, signature = ""): string {

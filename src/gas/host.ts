@@ -26,15 +26,10 @@ function fetchAll(requests: HttpRequest[]): HttpResponse[] {
   try {
     return UrlFetchApp.fetchAll(requests.map(toFetchParams)).map(toResponse);
   } catch {
-    // fetchAll throws if any request fails outright; retry one by one so the
-    // others still count, and report the failures as network errors.
-    return requests.map((r) => {
-      try {
-        return toResponse(UrlFetchApp.fetch(r.url, toFetchParams(r)));
-      } catch {
-        return { status: 0, headers: {}, body: "" };
-      }
-    });
+    // fetchAll throws when any request gets no answer (a timeout or a dropped
+    // connection). The API may still have run and billed those calls, and we
+    // cannot tell which, so none is sent again: all count as unanswered.
+    return requests.map(() => ({ status: 0, headers: {}, body: "" }));
   }
 }
 

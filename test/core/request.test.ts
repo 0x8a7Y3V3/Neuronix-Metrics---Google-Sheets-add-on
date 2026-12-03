@@ -31,7 +31,7 @@ describe("classifyResponse", () => {
     [json(402, {}), "quota"],
     [json(429, {}), "retry"],
     [json(503, {}), "retry"],
-    [{ status: 0, headers: {}, body: "" }, "retry"],
+    [{ status: 0, headers: {}, body: "" }, "error"],
     [json(400, { detail: "bad ticker" }), "error"],
   ])("maps %j", (res, kind) => {
     expect(classifyResponse(res, rt.key).kind).toBe(kind);

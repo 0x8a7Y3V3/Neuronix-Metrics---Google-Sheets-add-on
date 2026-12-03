@@ -2,7 +2,7 @@
 // through the same paced, cached path as the sidebar, but with tighter limits,
 // because Google stops a custom function after 30 seconds.
 import { readCached, writeCached, cacheKey } from "./cache";
-import { getDataset, type DatasetDef, type Options } from "./datasets";
+import { cacheable, getDataset, type DatasetDef, type Options } from "./datasets";
 import { fetchMany, loadPacer, savePacer } from "./fetcher";
 import type { FlatTable } from "./flatten";
 import { requestSignature } from "./options";
@@ -49,6 +49,13 @@ export function* fetchForFormula(rt: Runtime, ds: DatasetDef, tickers: string[],
     else misses.push(i);
   });
   if (misses.length === 0) return out;
+  if (ds.slow) {
+    throw new FormulaError(
+      `the first ${ds.label.toLowerCase()} fetch can take longer than the 30 seconds Google allows a formula. ` +
+        `Import ${ds.label.toLowerCase()} for ${misses.map((i) => tickers[i]).join(", ")} once from Neuronix Metrics > Import data; ` +
+        "this formula then reads that copy for 6 hours.",
+    );
+  }
 
   const history = yield* loadPacer();
   const outcomes = yield* fetchMany(
@@ -65,7 +72,7 @@ export function* fetchForFormula(rt: Runtime, ds: DatasetDef, tickers: string[],
     if (!o) continue;
     if (o.kind === "auth" || o.kind === "quota") throw new FormulaError(o.message);
     if (o.kind === "ok") {
-      yield* writeCached(keys[i] as string, o.data, ds.ttlSeconds);
+      yield* writeCached(keys[i] as string, cacheable(ds, o.data), ds.ttlSeconds);
       out[i] = { ticker, ok: true, data: o.data };
     } else if (o.kind === "not-found") {
       out[i] = { ticker, ok: false, message: "not found" };

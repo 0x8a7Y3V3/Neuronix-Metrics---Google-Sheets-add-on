@@ -191,6 +191,18 @@ describe("built Code.js", () => {
     expect(gas.fetches).toHaveLength(0);
   });
 
+  it("never sends a request again when a batch gets no answer", () => {
+    const { gas, fn } = load((url) =>
+      url.endsWith("/companies/AAPL/") ? { status: 200, body: {} } : url.includes("/SLOW/") ? { status: -1, body: {} } : { status: 200, body: { pe: 1 } },
+    );
+    fn("sidebarConnect", "k_example_123");
+    const before = gas.fetches.length;
+    const chunk = fn("sidebarImportChunk", "ratios", ["AAA", "SLOW"], {}, 0, false) as { statuses: Array<{ status: string; message?: string }> };
+    expect(gas.fetches.length - before).toBe(2);
+    expect(chunk.statuses.map((s) => s.status)).toEqual(["error", "error"]);
+    expect(chunk.statuses[0]?.message).toContain("not sent again");
+  });
+
   it("reports unexpected errors without the key", () => {
     const { fn } = load(() => ({ status: 200, body: {} }));
     fn("sidebarConnect", "k_example_123");

@@ -102,5 +102,5 @@ export type Outcome =
   | { kind: "not-found" }
   | { kind: "auth"; code: "unauthorized" | "forbidden"; message: string }
   | { kind: "quota"; message: string; quota?: Quota }
-  | { kind: "retry"; reason: "rate-limit" | "server" | "network"; retryAfterMs?: number }
+  | { kind: "retry"; reason: "rate-limit" | "server"; retryAfterMs?: number }
   | { kind: "error"; code: string; message: string };

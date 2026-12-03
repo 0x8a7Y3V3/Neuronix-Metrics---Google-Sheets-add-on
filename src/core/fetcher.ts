@@ -30,14 +30,11 @@ function retryFailure(r: RetryOutcome | undefined): FetchOutcome {
   if (r?.reason === "rate-limit") {
     return { kind: "error", code: "rate-limited", message: "Still rate limited after retries." };
   }
-  if (r?.reason === "network") {
-    return { kind: "error", code: "network", message: "Could not reach the API." };
-  }
   return { kind: "error", code: "server-error", message: "The API kept failing; try again later." };
 }
 
 /**
- * Sends requests in paced batches and retries rate-limit, server and network
+ * Sends requests in paced batches and retries rate-limit and server
  * failures with backoff. A rejected key or used-up units stops everything;
  * requests not sent by then come back as "aborted". `history` is updated in place.
  */

@@ -107,7 +107,15 @@ export function classifyResponse(res: HttpResponse, key: string): Outcome {
     if (info.code === "API_QUOTA_EXHAUSTED" || info.retryable === false) return quotaOut();
     return { kind: "retry", reason: "rate-limit", retryAfterMs: retryAfterMs(res) };
   }
-  if (s === 0) return { kind: "retry", reason: "network" };
+  // No answer (a timeout or a dropped connection): the API may still have run
+  // and billed the call, so it is never sent again automatically.
+  if (s === 0) {
+    return {
+      kind: "error",
+      code: "no-answer",
+      message: "No answer from the API in time. It may still have counted the call, so it was not sent again.",
+    };
+  }
   if (s >= 500) return { kind: "retry", reason: "server", retryAfterMs: retryAfterMs(res) };
   return { kind: "error", code: `http-${s}`, message: message || `The API answered with status ${s}.` };
 }

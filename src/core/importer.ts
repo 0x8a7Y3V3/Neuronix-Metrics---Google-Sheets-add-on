@@ -1,5 +1,5 @@
 import { cacheKey, readCached, writeCached } from "./cache";
-import { getDataset, type DatasetDef, type Options } from "./datasets";
+import { cacheable, chunkSizeFor, getDataset, type DatasetDef, type Options } from "./datasets";
 import { cacheGet, fetchAll, now } from "./effects";
 import { fetchMany, loadPacer, savePacer } from "./fetcher";
 import { requestSignature } from "./options";
@@ -64,7 +64,7 @@ export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
     cached,
     toFetch,
     units: toFetch * ds.unitsPerTicker,
-    chunks: Math.ceil(req.tickers.length / rt.limits.chunkSize),
+    chunks: Math.ceil(req.tickers.length / chunkSizeFor(ds, rt.limits.chunkSize)),
     minutes,
     warnings,
   };
@@ -73,7 +73,7 @@ export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
 /** Fetches one chunk of tickers into the per-user cache and reports their status. */
 export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): Step<ChunkResult> {
   const ds = getDataset(req.dataset);
-  const slice = req.tickers.slice(offset, offset + rt.limits.chunkSize);
+  const slice = req.tickers.slice(offset, offset + chunkSizeFor(ds, rt.limits.chunkSize));
   const keys = slice.map(keyFor(ds, req));
   const statuses: TickerStatus[] = slice.map((ticker) => ({ ticker, status: "not-fetched" }));
 
@@ -104,10 +104,10 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
       if ((o.kind === "ok" || o.kind === "quota") && o.quota) quota = o.quota;
       if (o.kind === "ok") {
         fetchedOk++;
-        const kept = yield* writeCached(keys[i] as string, o.data, ds.ttlSeconds);
+        const kept = yield* writeCached(keys[i] as string, cacheable(ds, o.data), ds.ttlSeconds);
         statuses[i] = kept
           ? { ticker, status: "ok" }
-          : { ticker, status: "error", message: "The answer is too large for the add-on." };
+          : { ticker, status: "error", message: "The answer was too large to keep (its units were used)." };
       } else if (o.kind === "not-found") {
         statuses[i] = { ticker, status: "not-found" };
       } else if (o.kind === "auth" || o.kind === "quota") {
