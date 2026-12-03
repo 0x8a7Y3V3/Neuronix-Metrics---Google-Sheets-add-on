@@ -1,0 +1,26 @@
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# local-only configuration and credentials: never commit these
+config/config.local.json
+config/*.local.*
+.env
+.env.*
+!.env.example
+.clasp.json
+.clasprc.json
+credentials.json
+token.json
+*.pem
+*.key
+*.p12
+
+# editor, OS and scratch files
+.DS_Store
+.idea/
+.vscode/
+*.log
+tmp/
+scratch/
