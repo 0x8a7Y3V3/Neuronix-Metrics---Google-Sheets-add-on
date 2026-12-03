@@ -18,14 +18,15 @@ Neuronix Metrics REST API, using each analyst's own API key.
 | Path | Purpose |
 | --- | --- |
 | `src/core` | Logic with no Google or network calls, tested with Vitest |
-| `src/gas` | Apps Script entry points and the code that talks to Sheets |
+| `src/gas` | Apps Script entry points, sheet writing and the adapters that carry out the core's requests |
 | `src/sidebar` | The sidebar page |
 | `scripts` | Build script and the leak check |
 | `config` | An example config; your real config stays local and is gitignored |
 
 ## Getting started
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+- Install it in a spreadsheet: [docs/INSTALL.md](docs/INSTALL.md)
+- Work on the code: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 
 ## Safety
 

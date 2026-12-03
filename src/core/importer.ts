@@ -9,6 +9,8 @@ import type { DatasetId, Runtime, Step } from "./types";
 export interface ImportRequest {
   dataset: DatasetId;
   tickers: string[];
+  /** Ignore recent results in the cache and fetch everything again (refresh) */
+  fresh?: boolean;
 }
 
 export interface Plan {
@@ -39,7 +41,7 @@ export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
   if (req.tickers.length > rt.limits.maxTickers) {
     throw new Error(`An import takes at most ${rt.limits.maxTickers} tickers.`);
   }
-  const heads = yield* cacheGet(req.tickers.map((t) => cacheKey(ds.id, t)));
+  const heads = req.fresh ? [] : yield* cacheGet(req.tickers.map((t) => cacheKey(ds.id, t)));
   const cached = heads.filter((h) => typeof h === "string").length;
   const toFetch = req.tickers.length - cached;
   const warnings: string[] = [];
@@ -68,7 +70,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
   const keys = slice.map((t) => cacheKey(ds.id, t));
   const statuses: TickerStatus[] = slice.map((ticker) => ({ ticker, status: "not-fetched" }));
 
-  const reads = yield* readCached(keys);
+  const reads = req.fresh ? keys.map(() => ({ hit: false as const })) : yield* readCached(keys);
   const misses: number[] = [];
   reads.forEach((r, i) => {
     if (r.hit) statuses[i] = { ticker: slice[i] as string, status: "cached" };

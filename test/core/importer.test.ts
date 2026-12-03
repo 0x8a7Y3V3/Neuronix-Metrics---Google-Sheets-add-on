@@ -83,6 +83,17 @@ describe("importChunk and assembleTable", () => {
     expect(again.unitsUsed).toBe(0);
   });
 
+  it("fetches everything again for a refresh", () => {
+    const host = new FakeHost(api);
+    runSync(importChunk(runtime(), req, 0), host.handle);
+    const sent = host.sent.length;
+    const plan = runSync(planImport(runtime(), { ...req, fresh: true }), host.handle);
+    expect(plan).toMatchObject({ cached: 0, toFetch: 4 });
+    const again = runSync(importChunk(runtime(), { ...req, fresh: true }, 0), host.handle);
+    expect(host.sent.length).toBe(sent + 4);
+    expect(again.statuses.map((s) => s.status)).toEqual(["ok", "ok", "not-found", "ok"]);
+  });
+
   it("stops at a rejected key and says why", () => {
     const host = new FakeHost(() => json(401, { detail: "The key k_test1 is revoked." }));
     const out = runSync(importChunk(runtime(), req, 0), host.handle);

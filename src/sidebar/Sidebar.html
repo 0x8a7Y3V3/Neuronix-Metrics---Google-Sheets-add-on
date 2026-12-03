@@ -2,9 +2,385 @@
 <html>
   <head>
     <base target="_top" />
-    <link rel="stylesheet" href="https://ssl.gstatic.com/docs/script/css/add-ons1.css" />
+    <meta charset="utf-8" />
+    <style>
+      body { font: 13px/1.45 Arial, Helvetica, sans-serif; color: #202124; margin: 0; padding: 12px; }
+      nav { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid #dadce0; }
+      nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 8px; cursor: pointer; color: #5f6368; font: inherit; }
+      nav button.active { color: #1a73e8; border-bottom-color: #1a73e8; font-weight: bold; }
+      section { display: none; }
+      section.active { display: block; }
+      label { display: block; font-weight: bold; margin: 10px 0 4px; }
+      label.note { display: inline; font-weight: normal; margin: 0; }
+      select, textarea, input[type="password"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #dadce0; border-radius: 4px; font: inherit; }
+      textarea { resize: vertical; }
+      .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+      button.action { padding: 6px 12px; border-radius: 4px; border: 1px solid #dadce0; background: #fff; cursor: pointer; font: inherit; }
+      button.primary { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .note { color: #5f6368; font-size: 12px; }
+      .box { background: #f8f9fa; border: 1px solid #dadce0; border-radius: 4px; padding: 8px; margin-top: 8px; }
+      .box:empty { display: none; }
+      .error { color: #c5221f; }
+      .ok { color: #188038; }
+      ul { padding-left: 18px; margin: 4px 0; }
+      .table-item { border: 1px solid #dadce0; border-radius: 4px; padding: 8px; margin-top: 8px; }
+      progress { width: 100%; }
+      .hidden { display: none; }
+    </style>
   </head>
-  <body>
-    <p>Neuronix Metrics is being set up.</p>
+  <body data-tab="<?= tab ?>">
+    <nav>
+      <button data-go="import">Import</button>
+      <button data-go="tables">Tables</button>
+      <button data-go="settings">Settings</button>
+    </nav>
+
+    <section id="tab-import">
+      <div id="notConnected" class="box hidden">Connect your API key in Settings first.</div>
+      <label for="dataset">Dataset</label>
+      <select id="dataset"></select>
+
+      <label for="tickers">Tickers</label>
+      <textarea id="tickers" rows="5" placeholder="AAPL, MSFT, NVDA"></textarea>
+      <div class="row">
+        <button class="action" id="useSelection">Use selected cells</button>
+      </div>
+
+      <label>Put the table</label>
+      <div><label class="note"><input type="radio" name="dest" value="new-sheet" checked /> On a new sheet</label></div>
+      <div><label class="note"><input type="radio" name="dest" value="active-cell" /> At the selected cell</label></div>
+
+      <div class="row">
+        <button class="action" id="plan">Check cost</button>
+        <button class="action primary" id="run" disabled>Import</button>
+        <button class="action hidden" id="cancel">Stop</button>
+      </div>
+      <div id="planInfo" class="box"></div>
+      <div id="progressBox" class="hidden"><progress id="progress" max="1" value="0"></progress><div id="progressText" class="note"></div></div>
+    </section>
+
+    <section id="tab-tables">
+      <p class="note">Tables imported into this spreadsheet. Refresh fetches the data again and uses units.</p>
+      <div class="row"><button class="action" id="refreshAll">Refresh all</button></div>
+      <div id="tableList"></div>
+    </section>
+
+    <section id="tab-settings">
+      <p>Status: <strong id="connState">checking…</strong></p>
+      <label for="key">Neuronix API key</label>
+      <input type="password" id="key" autocomplete="off" spellcheck="false" />
+      <div class="row">
+        <button class="action primary" id="connect">Connect</button>
+        <button class="action" id="disconnect">Disconnect</button>
+      </div>
+      <p class="note">
+        Your key is kept in your own Google account's storage for this add-on. It is never written into the
+        spreadsheet, and people you share the spreadsheet with cannot see it. Connecting makes one small
+        request to check the key.
+      </p>
+    </section>
+
+    <div id="confirmBox" class="box hidden">
+      <div id="confirmText"></div>
+      <div class="row">
+        <button class="action primary" id="confirmYes">Overwrite</button>
+        <button class="action" id="confirmNo">Cancel</button>
+      </div>
+    </div>
+    <div id="msg" class="box" role="status"></div>
+
+    <script>
+      var state = { connected: false, datasets: [], tables: [], plan: null, tickers: [], busy: false, stop: false };
+
+      function $(id) { return document.getElementById(id); }
+
+      function call(name) {
+        var args = Array.prototype.slice.call(arguments, 1);
+        return new Promise(function (resolve, reject) {
+          var runner = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) {
+            reject(e && e.message ? e.message : String(e));
+          });
+          runner[name].apply(runner, args);
+        });
+      }
+
+      function say(text, kind) {
+        var m = $("msg");
+        m.textContent = text || "";
+        m.className = "box" + (kind ? " " + kind : "");
+      }
+
+      function setBusy(busy) {
+        state.busy = busy;
+        ["plan", "useSelection", "connect", "disconnect", "refreshAll"].forEach(function (id) { $(id).disabled = busy; });
+        $("run").disabled = busy || !state.plan;
+        $("cancel").classList.toggle("hidden", !busy);
+        Array.prototype.forEach.call(document.querySelectorAll(".table-item button"), function (b) { b.disabled = busy; });
+      }
+
+      function showTab(name) {
+        ["import", "tables", "settings"].forEach(function (t) {
+          $("tab-" + t).classList.toggle("active", t === name);
+          document.querySelector('nav button[data-go="' + t + '"]').classList.toggle("active", t === name);
+        });
+      }
+
+      function askToOverwrite(text) {
+        return new Promise(function (resolve) {
+          $("confirmText").textContent = text;
+          $("confirmBox").classList.remove("hidden");
+          function done(answer) {
+            $("confirmBox").classList.add("hidden");
+            $("confirmYes").onclick = null;
+            $("confirmNo").onclick = null;
+            resolve(answer);
+          }
+          $("confirmYes").onclick = function () { done(true); };
+          $("confirmNo").onclick = function () { done(false); };
+        });
+      }
+
+      function render() {
+        $("connState").textContent = state.connected ? "connected" : "not connected";
+        $("connState").className = state.connected ? "ok" : "error";
+        $("notConnected").classList.toggle("hidden", state.connected);
+
+        var select = $("dataset");
+        if (!select.options.length) {
+          state.datasets.forEach(function (d) {
+            var o = document.createElement("option");
+            o.value = d.id;
+            o.textContent = d.label + (d.units === null ? " (cost not published yet)" : " (" + d.units + " units per ticker)");
+            select.appendChild(o);
+          });
+        }
+
+        var list = $("tableList");
+        list.textContent = "";
+        if (!state.tables.length) {
+          var empty = document.createElement("p");
+          empty.className = "note";
+          empty.textContent = "No tables yet.";
+          list.appendChild(empty);
+        }
+        state.tables.forEach(function (t) {
+          var item = document.createElement("div");
+          item.className = "table-item";
+          var title = document.createElement("strong");
+          title.textContent = t.label + " · " + t.tickers.length + " tickers";
+          var where = document.createElement("div");
+          where.className = "note";
+          where.textContent = (t.location || "sheet deleted") + " · updated " + t.updatedAt.slice(0, 16).replace("T", " ") + " UTC";
+          var row = document.createElement("div");
+          row.className = "row";
+          var refresh = document.createElement("button");
+          refresh.className = "action";
+          refresh.textContent = "Refresh";
+          refresh.disabled = !t.location || state.busy;
+          refresh.onclick = function () { refreshTables([t]); };
+          var forget = document.createElement("button");
+          forget.className = "action";
+          forget.textContent = "Forget";
+          forget.disabled = state.busy;
+          forget.onclick = function () {
+            call("sidebarForgetTable", t.id).then(loadState).catch(function (e) { say(e, "error"); });
+          };
+          row.appendChild(refresh);
+          row.appendChild(forget);
+          item.appendChild(title);
+          item.appendChild(where);
+          item.appendChild(row);
+          list.appendChild(item);
+        });
+      }
+
+      function loadState() {
+        return call("sidebarGetState").then(function (s) {
+          state.connected = s.connected;
+          state.datasets = s.datasets;
+          state.tables = s.tables;
+          render();
+        });
+      }
+
+      function invalidatePlan() {
+        state.plan = null;
+        $("planInfo").textContent = "";
+        $("run").disabled = true;
+      }
+
+      function describeParse(p) {
+        var parts = [p.tickers.length + " tickers"];
+        if (p.duplicates) parts.push(p.duplicates + " duplicates removed");
+        if (p.invalid.length) parts.push("ignored: " + p.invalid.join(", "));
+        if (p.truncated) parts.push("only the first " + p.tickers.length + " are used");
+        return parts.join(" · ");
+      }
+
+      function showPlan(plan, parseText) {
+        var box = $("planInfo");
+        box.textContent = "";
+        var lines = [
+          parseText,
+          plan.cached + " fetched recently and reused for free; " + plan.toFetch + " to fetch.",
+          plan.units === null ? "Cost: not published yet for this dataset." : "Estimated cost: " + plan.units + " units."
+        ].concat(plan.warnings);
+        lines.forEach(function (l) {
+          var d = document.createElement("div");
+          d.textContent = l;
+          box.appendChild(d);
+        });
+      }
+
+      function progress(done, total, label) {
+        $("progressBox").classList.remove("hidden");
+        $("progress").max = Math.max(total, 1);
+        $("progress").value = done;
+        $("progressText").textContent = label + ": " + done + " of " + total;
+      }
+
+      // Fetches all tickers chunk by chunk; each chunk is one short server call.
+      function fetchChunks(dataset, tickers, fresh, label) {
+        var result = { statuses: [], units: 0, unitsKnown: true, fatal: null };
+        function step(offset) {
+          if (state.stop || offset >= tickers.length) return Promise.resolve(result);
+          return call("sidebarImportChunk", dataset, tickers, offset, fresh).then(function (r) {
+            result.statuses = result.statuses.concat(r.statuses);
+            if (r.unitsUsed === null) result.unitsKnown = false; else result.units += r.unitsUsed;
+            progress(r.next, tickers.length, label);
+            if (r.fatal) { result.fatal = r.fatal; return result; }
+            return r.done ? result : step(r.next);
+          });
+        }
+        return step(0).then(function (res) {
+          tickers.slice(res.statuses.length).forEach(function (t) {
+            res.statuses.push({ ticker: t, status: "not-fetched", message: res.fatal ? "stopped" : "stopped by you" });
+          });
+          return res;
+        });
+      }
+
+      function anyData(statuses) {
+        return statuses.some(function (s) { return s.status === "ok" || s.status === "cached"; });
+      }
+
+      function unitsText(res) {
+        return res.unitsKnown ? "Used " + res.units + " units." : "Units used: not published for this dataset.";
+      }
+
+      function writeWithConfirm(fn) {
+        return fn(false).then(function (out) {
+          if (!out.needsConfirm) return out;
+          return askToOverwrite(out.needsConfirm).then(function (yes) { return yes ? fn(true) : null; });
+        });
+      }
+
+      function runImport() {
+        var dataset = $("dataset").value;
+        var tickers = state.tickers.slice();
+        var dest = document.querySelector('input[name="dest"]:checked').value;
+        state.stop = false;
+        setBusy(true);
+        say("");
+        fetchChunks(dataset, tickers, false, "Fetched")
+          .then(function (res) {
+            if (res.fatal && !anyData(res.statuses)) { say(res.fatal.message, "error"); return; }
+            return writeWithConfirm(function (confirm) {
+              return call("sidebarWriteNew", dataset, tickers, res.statuses, dest, confirm);
+            }).then(function (out) {
+              if (!out) { say("Nothing was written. " + unitsText(res)); return; }
+              say("Done: " + out.location + ". " + unitsText(res) + (res.fatal ? " Stopped early: " + res.fatal.message : ""), res.fatal ? "error" : "ok");
+              invalidatePlan();
+              return loadState();
+            });
+          })
+          .catch(function (e) { say(e, "error"); })
+          .then(function () { setBusy(false); });
+      }
+
+      function refreshTables(tables) {
+        state.stop = false;
+        setBusy(true);
+        say("");
+        var done = [];
+        var chain = Promise.resolve();
+        tables.filter(function (t) { return t.location; }).forEach(function (t) {
+          chain = chain.then(function () {
+            if (state.stop) return;
+            return fetchChunks(t.dataset, t.tickers, true, "Refreshing " + t.label).then(function (res) {
+              if (res.fatal && !anyData(res.statuses)) throw res.fatal.message;
+              return writeWithConfirm(function (confirm) {
+                return call("sidebarWriteRefresh", t.id, res.statuses, confirm);
+              }).then(function (out) {
+                done.push((out ? "Refreshed " + out.location : "Skipped " + t.location) + ". " + unitsText(res));
+              });
+            });
+          });
+        });
+        chain
+          .then(function () { say(done.join(" ") || "Nothing to refresh.", "ok"); return loadState(); })
+          .catch(function (e) { say(e, "error"); })
+          .then(function () { setBusy(false); });
+      }
+
+      document.querySelectorAll("nav button").forEach(function (b) {
+        b.onclick = function () { showTab(b.getAttribute("data-go")); };
+      });
+
+      $("dataset").onchange = invalidatePlan;
+      $("tickers").oninput = invalidatePlan;
+
+      $("useSelection").onclick = function () {
+        say("");
+        call("sidebarReadSelection")
+          .then(function (p) { $("tickers").value = p.tickers.join(", "); invalidatePlan(); say(describeParse(p)); })
+          .catch(function (e) { say(e, "error"); });
+      };
+
+      $("plan").onclick = function () {
+        say("");
+        invalidatePlan();
+        setBusy(true);
+        call("sidebarParse", $("tickers").value)
+          .then(function (p) {
+            if (!p.tickers.length) throw "Add at least one ticker.";
+            state.tickers = p.tickers;
+            return call("sidebarPlan", $("dataset").value, p.tickers, false).then(function (plan) {
+              state.plan = plan;
+              showPlan(plan, describeParse(p));
+            });
+          })
+          .catch(function (e) { say(e, "error"); })
+          .then(function () { setBusy(false); });
+      };
+
+      $("run").onclick = runImport;
+      $("cancel").onclick = function () { state.stop = true; say("Stopping after the current step…"); };
+      $("refreshAll").onclick = function () { refreshTables(state.tables); };
+
+      $("connect").onclick = function () {
+        var key = $("key").value;
+        setBusy(true);
+        say("Checking the key…");
+        call("sidebarConnect", key)
+          .then(function (check) {
+            $("key").value = "";
+            say(check.message, check.ok ? "ok" : "error");
+            return loadState();
+          })
+          .catch(function (e) { say(e, "error"); })
+          .then(function () { setBusy(false); });
+      };
+
+      $("disconnect").onclick = function () {
+        call("sidebarDisconnect")
+          .then(function () { say("Disconnected. The key was removed from your storage."); return loadState(); })
+          .catch(function (e) { say(e, "error"); });
+      };
+
+      showTab(document.body.getAttribute("data-tab") || "import");
+      loadState().catch(function (e) { say(e, "error"); });
+    </script>
   </body>
 </html>

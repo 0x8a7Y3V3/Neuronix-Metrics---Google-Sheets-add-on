@@ -80,7 +80,7 @@ export function buildTable(
   const rows: Cell[][] = [];
   entries.forEach((e, i) => {
     const flat = flats[i];
-    const lead: Cell[] = [e.status.ticker, statusText(e.status)];
+    const lead: Cell[] = [cleanCell(e.status.ticker), cleanCell(statusText(e.status))];
     if (flat && flat.rows.length > 0) {
       for (const r of flat.rows) rows.push([...lead, ...kept.map((c) => cleanCell(r[c] ?? null))]);
     } else {
