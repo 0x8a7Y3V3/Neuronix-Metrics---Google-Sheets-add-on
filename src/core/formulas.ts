@@ -6,7 +6,7 @@ import { cacheable, getDataset, type DatasetDef, type Options } from "./datasets
 import { fetchMany, loadPacer, savePacer } from "./fetcher";
 import type { FlatTable } from "./flatten";
 import { requestSignature } from "./options";
-import { datasetRequest } from "./request";
+import { datasetRequest, notFoundText } from "./request";
 import type { Cell, Limits, Runtime, Step } from "./types";
 
 /** Most tickers one formula may ask for. */
@@ -75,7 +75,8 @@ export function* fetchForFormula(rt: Runtime, ds: DatasetDef, tickers: string[],
       yield* writeCached(keys[i] as string, cacheable(ds, o.data), ds.ttlSeconds);
       out[i] = { ticker, ok: true, data: o.data };
     } else if (o.kind === "not-found") {
-      out[i] = { ticker, ok: false, message: "not found" };
+      const why = notFoundText(ticker, o);
+      out[i] = { ticker, ok: false, message: why ? `not found: ${why}` : "not found" };
     } else if (o.kind === "error") {
       out[i] = { ticker, ok: false, message: o.message };
     }

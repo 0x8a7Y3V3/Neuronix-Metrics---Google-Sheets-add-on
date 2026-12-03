@@ -3,7 +3,7 @@ import { cacheable, chunkSizeFor, getDataset, type DatasetDef, type Options } fr
 import { cacheGet, fetchAll, now } from "./effects";
 import { fetchMany, loadPacer, savePacer } from "./fetcher";
 import { requestSignature } from "./options";
-import { classifyResponse, datasetRequest, probeRequest } from "./request";
+import { classifyResponse, datasetRequest, notFoundText, probeRequest } from "./request";
 import { buildTable, type TableData, type TickerStatus } from "./table";
 import type { DatasetId, Quota, Runtime, Step } from "./types";
 
@@ -85,7 +85,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
   });
 
   let fatal: ChunkResult["fatal"];
-  let fetchedOk = 0;
+  let unitsUsed = 0;
   let quota: Quota | undefined;
   if (misses.length > 0) {
     const history = yield* loadPacer();
@@ -103,13 +103,14 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
       if (!o) continue;
       if ((o.kind === "ok" || o.kind === "quota") && o.quota) quota = o.quota;
       if (o.kind === "ok") {
-        fetchedOk++;
+        unitsUsed += o.units ?? ds.unitsPerTicker;
         const kept = yield* writeCached(keys[i] as string, cacheable(ds, o.data), ds.ttlSeconds);
         statuses[i] = kept
           ? { ticker, status: "ok" }
           : { ticker, status: "error", message: "The answer was too large to keep (its units were used)." };
       } else if (o.kind === "not-found") {
-        statuses[i] = { ticker, status: "not-found" };
+        const why = notFoundText(ticker, o);
+        statuses[i] = why ? { ticker, status: "not-found", message: why } : { ticker, status: "not-found" };
       } else if (o.kind === "auth" || o.kind === "quota") {
         fatal = { code: o.kind === "auth" ? o.code : "quota", message: o.message };
         statuses[i] = { ticker, status: "not-fetched", message: o.message };
@@ -127,7 +128,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
     next,
     done: next >= req.tickers.length || fatal !== undefined,
     fatal,
-    unitsUsed: fetchedOk * ds.unitsPerTicker,
+    unitsUsed,
     ...(quota ? { quota } : {}),
   };
 }

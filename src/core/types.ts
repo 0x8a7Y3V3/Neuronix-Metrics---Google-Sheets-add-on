@@ -98,8 +98,8 @@ export interface Quota {
 }
 
 export type Outcome =
-  | { kind: "ok"; data: unknown; quota?: Quota }
-  | { kind: "not-found" }
+  | { kind: "ok"; data: unknown; quota?: Quota; /** units the API says it charged */ units?: number }
+  | { kind: "not-found"; code?: string; message?: string }
   | { kind: "auth"; code: "unauthorized" | "forbidden"; message: string }
   | { kind: "quota"; message: string; quota?: Quota }
   | { kind: "retry"; reason: "rate-limit" | "server"; retryAfterMs?: number }

@@ -89,3 +89,10 @@ describe("buildTable", () => {
     expect(formatUtc(Date.UTC(2026, 11, 3, 16, 5))).toBe("2026-12-03 16:05 UTC");
   });
 });
+
+describe("buildTable notes", () => {
+  it("shows why a ticker has no rows", () => {
+    const t = buildTable(getDataset("financials"), [{ status: { ticker: "AAA", status: "ok" }, data: { annual: [], quarterly: [{ statement: "x", metrics: [{ key: "r", observations: [{ period_end: "2025-03-31", value: 1 }] }] }] } }], 0, { period: "annual" });
+    expect(t.rows).toEqual([["AAA", "ok (no annual statements; try Quarterly)"]]);
+  });
+});

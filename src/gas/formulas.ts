@@ -131,7 +131,7 @@ function tableFor(ds: DatasetDef, ticker: In, given: Record<string, unknown>, he
   if (!f) return fail("Neuronix: no answer.");
   if (!f.ok) return fail(`Neuronix: ${t} ${f.message}`);
   const flat = ds.shape(f.data, opts);
-  if (flat.rows.length === 0) return [["no rows"]];
+  if (flat.rows.length === 0) return [[flat.note ?? "no rows"]];
   const cols = flat.columns.slice(0, 100);
   const rows = flat.rows.slice(0, 5000).map((r) => cols.map((c) => formulaCell(r[c] ?? null) ?? ""));
   return header ? [cols.map((c) => formulaCell(c) ?? ""), ...rows] : rows;

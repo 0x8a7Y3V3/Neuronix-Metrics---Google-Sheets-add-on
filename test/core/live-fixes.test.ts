@@ -95,3 +95,53 @@ describe("calls that get no answer", () => {
     expect(out).toMatchObject({ kind: "error", code: "no-answer" });
   });
 });
+
+describe("answers added to the API in December 2026", () => {
+  const ratios = { dataset: "ratios" as const, tickers: ["BRK.B", "NOPE"] };
+
+  it("show the API's hint for unknown and dot-form tickers", () => {
+    const host = new FakeHost((r) =>
+      r.url.includes("BRK.B")
+        ? json(404, { schema_version: 1, error: { code: "TICKER_NOT_FOUND", message: "Unknown ticker BRK.B. Did you mean BRK-B?", retryable: false } })
+        : json(404, { schema_version: 1, error: { code: "TICKER_NOT_FOUND", message: "Unknown ticker NOPE.", retryable: false } }),
+    );
+    const out = runSync(importChunk(runtime(), ratios, 0), host.handle);
+    expect(out.statuses).toEqual([
+      { ticker: "BRK.B", status: "not-found", message: "Unknown ticker BRK.B. Did you mean BRK-B?" },
+      { ticker: "NOPE", status: "not-found", message: "Unknown ticker NOPE." },
+    ]);
+    expect(out.unitsUsed).toBe(0);
+    expect(host.sent).toHaveLength(2); // not retried
+  });
+
+  it("still suggest the dash form when an older API sends no message", () => {
+    const host = new FakeHost(() => json(404, {}));
+    const out = runSync(importChunk(runtime(), ratios, 0), host.handle);
+    expect(out.statuses[0]).toEqual({ ticker: "BRK.B", status: "not-found", message: "try BRK-B" });
+    expect(out.statuses[1]).toEqual({ ticker: "NOPE", status: "not-found" });
+  });
+
+  it("say when a date range has no prices", () => {
+    const host = new FakeHost(() => json(404, { error: { code: "HISTORY_UNAVAILABLE", message: "No history for that range." } }));
+    const req = { dataset: "history" as const, tickers: ["AAA"], options: { start: "2024-12-25", end: "2024-12-26" } };
+    const out = runSync(importChunk(runtime(), req, 0), host.handle);
+    expect(out.statuses[0]).toEqual({ ticker: "AAA", status: "not-found", message: "no prices in this date range" });
+  });
+
+  it("count units from the API's header, so a free answer costs nothing", () => {
+    const empty = { schema_version: 1, data: { annual: [], quarterly: [{ statement: "income", metrics: [{ key: "revenue", observations: [{ period_end: "2025-03-31", value: 5 }] }] }] }, meta: {} };
+    const host = new FakeHost(() => json(200, empty, { "X-Neuronix-Units-Charged": "0" }));
+    const out = runSync(importChunk(runtime(), { dataset: "financials", tickers: ["AAA"] }, 0), host.handle);
+    expect(out.unitsUsed).toBe(0);
+    const noHeader = runSync(importChunk(runtime(), { dataset: "financials", tickers: ["BBB"] }, 0), new FakeHost(() => json(200, empty)).handle);
+    expect(noHeader.unitsUsed).toBe(3);
+  });
+
+  it("say there are no annual statements and point to Quarterly", () => {
+    const quarterlyOnly = { annual: [], quarterly: [{ statement: "income", metrics: [{ key: "revenue", observations: [{ period_end: "2025-03-31", value: 5 }] }] }] };
+    const annual = fin.shape({ schema_version: 1, data: quarterlyOnly, meta: {} }, { period: "annual" });
+    expect(annual).toEqual({ columns: [], rows: [], note: "no annual statements; try Quarterly" });
+    expect(fin.shape({ annual: [] }, { period: "annual" }).note).toBe("no statements");
+    expect(fin.shape(quarterlyOnly, { period: "quarterly" }).rows).toHaveLength(1);
+  });
+});

@@ -44,7 +44,7 @@ export function statusText(s: TickerStatus): string {
     case "cached":
       return "ok (cached)";
     case "not-found":
-      return "not found";
+      return s.message ? `not found: ${s.message}` : "not found";
     case "error":
       return `error: ${s.message ?? "unknown"}`;
     case "not-fetched":
@@ -86,7 +86,7 @@ export function buildTable(
     if (flat && flat.rows.length > 0) {
       for (const r of flat.rows) rows.push([...lead, ...kept.map((c) => cleanCell(r[c] ?? null))]);
     } else if (flat) {
-      rows.push([lead[0] ?? null, cleanCell("ok (no rows)"), ...kept.map(() => null)]);
+      rows.push([lead[0] ?? null, cleanCell(`ok (${flat.note ?? "no rows"})`), ...kept.map(() => null)]);
     } else {
       rows.push([...lead, ...kept.map(() => null)]);
     }

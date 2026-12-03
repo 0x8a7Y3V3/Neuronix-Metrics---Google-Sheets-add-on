@@ -3,6 +3,8 @@ import type { Cell } from "./types";
 export interface FlatTable {
   columns: string[];
   rows: Array<Record<string, Cell>>;
+  /** Why there are no rows, when the answer says so */
+  note?: string;
 }
 
 const MAX_DEPTH = 4;

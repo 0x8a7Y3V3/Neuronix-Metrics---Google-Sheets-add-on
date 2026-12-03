@@ -85,7 +85,7 @@ describe("built Code.js", () => {
     expect(sheet.value(1, 1)).toMatch(/^Neuronix Metrics · Ratios · fetched /);
     expect([1, 2, 3, 4, 5, 6].map((c) => sheet.value(2, c))).toEqual(["ticker", "status", "pe", "note", "extra.margin", undefined]);
     expect(sheet.value(3, 4)).toBe("'=HYPERLINK(1)");
-    expect(sheet.value(5, 2)).toBe("not found");
+    expect(sheet.value(5, 2)).toBe("not found: unknown");
     expect(sheet.frozen).toBe(2);
 
     const tables = fn("sidebarListTables") as Array<{ id: string; location: string }>;

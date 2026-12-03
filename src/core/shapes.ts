@@ -106,8 +106,15 @@ export function score(body: unknown): FlatTable {
  */
 export function financials(body: unknown, period: "annual" | "quarterly"): FlatTable {
   const data = unwrap(body);
-  const statements = isObj(data) ? objList(data[period]) : null;
-  if (!statements) return flattenResponse(data);
+  if (!isObj(data)) return flattenResponse(data);
+  const other = period === "annual" ? "quarterly" : "annual";
+  const statements = objList(data[period]);
+  const hasAny = (v: unknown) => (objList(v) ?? []).some((st) => (objList(st.metrics) ?? []).length > 0);
+  if (!statements || !hasAny(statements)) {
+    if (hasAny(data[other])) return { columns: [], rows: [], note: `no ${period} statements; try ${other === "annual" ? "Annual" : "Quarterly"}` };
+    if (period in data || other in data) return { columns: [], rows: [], note: "no statements" };
+    return flattenResponse(data);
+  }
   const byPeriod = new Map<string, Record<string, Cell>>();
   for (const st of statements) {
     for (const m of objList(st.metrics) ?? []) {

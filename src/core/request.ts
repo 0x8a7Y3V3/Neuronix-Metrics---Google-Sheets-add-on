@@ -80,6 +80,25 @@ export function quotaFrom(res: HttpResponse): Quota | undefined {
   return reset ? { remaining, reset } : { remaining };
 }
 
+/** Units the API says this call cost, when it sends the header. */
+export function unitsChargedFrom(res: HttpResponse): number | undefined {
+  const raw = headerValue(res.headers, "x-neuronix-units-charged");
+  const n = Number(raw);
+  return raw === undefined || raw === "" || !Number.isFinite(n) || n < 0 ? undefined : n;
+}
+
+/**
+ * What to show for a ticker the API did not find: an empty date range, the
+ * API's own message (newer versions suggest the dash form, as in BRK-B), or
+ * that suggestion when an older version sends no message.
+ */
+export function notFoundText(ticker: string, o: { code?: string; message?: string }): string | undefined {
+  if (o.code === "HISTORY_UNAVAILABLE") return "no prices in this date range";
+  if (o.message) return o.message.slice(0, 160);
+  if (ticker.includes(".")) return `try ${ticker.replace(/\./g, "-")}`;
+  return undefined;
+}
+
 /** Turns an HTTP answer into what the importer should do next. */
 export function classifyResponse(res: HttpResponse, key: string): Outcome {
   const s = res.status;
@@ -87,7 +106,8 @@ export function classifyResponse(res: HttpResponse, key: string): Outcome {
   if (s >= 200 && s < 300) {
     try {
       const data = JSON.parse(res.body) as unknown;
-      return quota ? { kind: "ok", data, quota } : { kind: "ok", data };
+      const units = unitsChargedFrom(res);
+      return { kind: "ok", data, ...(quota ? { quota } : {}), ...(units !== undefined ? { units } : {}) };
     } catch {
       return { kind: "error", code: "bad-response", message: "The answer was not valid JSON." };
     }
@@ -102,7 +122,9 @@ export function classifyResponse(res: HttpResponse, key: string): Outcome {
     ...(quota ? { quota } : {}),
   });
   if (s === 402) return quotaOut();
-  if (s === 404) return { kind: "not-found" };
+  if (s === 404) {
+    return { kind: "not-found", ...(info.code ? { code: info.code } : {}), ...(message ? { message } : {}) };
+  }
   if (s === 429) {
     if (info.code === "API_QUOTA_EXHAUSTED" || info.retryable === false) return quotaOut();
     return { kind: "retry", reason: "rate-limit", retryAfterMs: retryAfterMs(res) };

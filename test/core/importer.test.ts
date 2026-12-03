@@ -77,7 +77,7 @@ describe("importChunk and assembleTable", () => {
     expect(table.rows).toEqual([
       ["AAA", "ok", 12.5, 0.31],
       ["BBB", "ok", 8.1, 0.12],
-      ["ZZZ", "not found", null, null],
+      ["ZZZ", "not found: unknown ticker", null, null],
       ["CCC", "ok", 30.2, 0.05],
     ]);
   });
