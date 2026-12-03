@@ -1,6 +1,7 @@
 {
   "name": "neuronix-metrics-sheets-addon",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Google Sheets add-on that brings Neuronix Metrics data into a spreadsheet.",
   "type": "module",
