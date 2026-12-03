@@ -1,0 +1,7 @@
+{
+  "apiOrigin": "https://api.example.com",
+  "apiBasePath": "/api/v1",
+  "authHeader": "Authorization",
+  "authScheme": "Bearer",
+  "forbiddenStrings": ["replace-me-with-an-internal-hostname-or-prefix"]
+}

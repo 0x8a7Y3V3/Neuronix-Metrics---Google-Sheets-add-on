@@ -1,0 +1,26 @@
+{
+  "name": "neuronix-metrics-sheets-addon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Google Sheets add-on that brings Neuronix Metrics data into a spreadsheet.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepare": "node scripts/setup-hooks.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:leaks": "node scripts/check-leaks.mjs",
+    "build": "node scripts/build.mjs",
+    "build:example": "node scripts/build.mjs --example",
+    "verify": "npm run typecheck && npm test && npm run check:leaks && npm run build:example"
+  },
+  "devDependencies": {
+    "@types/google-apps-script": "^2.0.18",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
