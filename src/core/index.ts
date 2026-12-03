@@ -9,3 +9,7 @@ export * from "./fetcher";
 export * from "./flatten";
 export * from "./table";
 export * from "./importer";
+export * from "./options";
+export { unwrap } from "./shapes";
+export * from "./formulas";
+export * from "./holdings";

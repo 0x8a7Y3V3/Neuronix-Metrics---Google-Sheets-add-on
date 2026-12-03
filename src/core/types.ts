@@ -4,7 +4,20 @@
 
 export type Cell = string | number | boolean | null;
 
-export type DatasetId = "ratios" | "financials" | "score" | "valuation" | "forecast";
+export type DatasetId =
+  | "quote"
+  | "history"
+  | "overview"
+  | "ratios"
+  | "financials"
+  | "valuation"
+  | "valuation-v2"
+  | "score"
+  | "forecast"
+  | "fundamental-forecast"
+  | "news"
+  | "sentiment"
+  | "research";
 
 export interface ClientConfig {
   /** Origin of the API, for example https://api.example.com */

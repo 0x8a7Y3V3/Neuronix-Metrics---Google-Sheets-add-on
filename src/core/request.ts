@@ -1,5 +1,5 @@
 import type { ClientConfig, HttpRequest, HttpResponse, Outcome, Quota } from "./types";
-import type { DatasetDef } from "./datasets";
+import type { DatasetDef, Options } from "./datasets";
 
 export function authHeaderValue(cfg: ClientConfig, key: string): string {
   return cfg.authScheme ? `${cfg.authScheme} ${key}` : key;
@@ -13,13 +13,19 @@ export function buildRequest(cfg: ClientConfig, key: string, path: string): Http
   };
 }
 
-export function datasetRequest(cfg: ClientConfig, key: string, dataset: DatasetDef, ticker: string): HttpRequest {
-  return buildRequest(cfg, key, `/companies/${encodeURIComponent(ticker)}/${dataset.segment}`);
+export function datasetRequest(
+  cfg: ClientConfig,
+  key: string,
+  dataset: DatasetDef,
+  ticker: string,
+  opts: Options = {},
+): HttpRequest {
+  return buildRequest(cfg, key, dataset.path(ticker, opts));
 }
 
-/** A cheap request used to check that a key is accepted. */
+/** A cheap request (one unit) used to check that a key is accepted. */
 export function probeRequest(cfg: ClientConfig, key: string): HttpRequest {
-  return buildRequest(cfg, key, `/companies/${encodeURIComponent("AAPL")}`);
+  return buildRequest(cfg, key, "/companies/AAPL/");
 }
 
 /** Removes the key from any text before it can be shown or stored. */

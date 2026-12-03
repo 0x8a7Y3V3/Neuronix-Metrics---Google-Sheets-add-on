@@ -33,10 +33,19 @@ describe("planImport", () => {
     expect(plan).toMatchObject({ tickers: 4, cached: 1, toFetch: 3, units: 6, chunks: 2, warnings: [] });
   });
 
-  it("says when a dataset's price is not known", () => {
-    const plan = runSync(planImport(runtime(), { dataset: "valuation", tickers: ["AAA"] }), new FakeHost().handle);
-    expect(plan.units).toBeNull();
-    expect(plan.warnings[0]).toContain("not published");
+  it("prices every dataset", () => {
+    const plan = runSync(planImport(runtime(), { dataset: "valuation", tickers: ["AAA", "BBB"] }), new FakeHost().handle);
+    expect(plan.units).toBe(6);
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it("keeps results for different request options apart in the cache", () => {
+    const host = new FakeHost();
+    host.cache.set(cacheKey("history", "AAA", "2024-01-01:2024-12-31"), 'v:{"x":1}');
+    const same = { dataset: "history" as const, tickers: ["AAA"], options: { start: "2024-01-01", end: "2024-12-31" } };
+    expect(runSync(planImport(runtime(), same), host.handle).cached).toBe(1);
+    const other = { ...same, options: { start: "2023-01-01", end: "2024-12-31" } };
+    expect(runSync(planImport(runtime(), other), host.handle).cached).toBe(0);
   });
 
   it("rejects empty and oversized imports", () => {

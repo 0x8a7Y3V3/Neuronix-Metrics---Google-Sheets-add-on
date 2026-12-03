@@ -3,6 +3,7 @@
 import { DEFAULT_LIMITS, type Runtime } from "../core";
 
 const KEY_PROPERTY = "neuronix.apiKey";
+const FORMULAS_PROPERTY = "neuronix.formulas";
 
 export class UserError extends Error {}
 
@@ -16,6 +17,17 @@ export function setApiKey(key: string): void {
 
 export function clearApiKey(): void {
   PropertiesService.getUserProperties().deleteProperty(KEY_PROPERTY);
+}
+
+/** Cell formulas spend the owner's units, so they are off until the owner turns them on. */
+export function formulasEnabled(): boolean {
+  return PropertiesService.getUserProperties().getProperty(FORMULAS_PROPERTY) === "on";
+}
+
+export function setFormulasEnabled(on: boolean): void {
+  const props = PropertiesService.getUserProperties();
+  if (on) props.setProperty(FORMULAS_PROPERTY, "on");
+  else props.deleteProperty(FORMULAS_PROPERTY);
 }
 
 export function normalizeKey(input: unknown): string {

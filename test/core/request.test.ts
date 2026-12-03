@@ -7,7 +7,7 @@ const rt = runtime();
 describe("requests", () => {
   it("builds the URL and puts the key in a header, not the URL", () => {
     const req = datasetRequest(rt.client, rt.key, getDataset("ratios"), "BRK.B");
-    expect(req.url).toBe("https://api.example.com/api/v1/companies/BRK.B/ratios");
+    expect(req.url).toBe("https://api.example.com/api/v1/companies/BRK.B/ratios/");
     expect(req.headers.Authorization).toBe("Bearer k_test1");
     expect(req.url).not.toContain(rt.key);
   });
@@ -18,7 +18,7 @@ describe("requests", () => {
   });
 
   it("escapes odd tickers", () => {
-    expect(datasetRequest(rt.client, rt.key, getDataset("score"), "^GSPC").url).toContain("/companies/%5EGSPC/score");
+    expect(datasetRequest(rt.client, rt.key, getDataset("news"), "^GSPC").url).toContain("/companies/%5EGSPC/news/");
   });
 });
 

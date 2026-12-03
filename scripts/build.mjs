@@ -9,7 +9,7 @@
 
 import { build } from "esbuild";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { exportedFunctionNames, normalizeConfig } from "./lib/config.mjs";
+import { customFunctionDocs, exportedFunctionNames, normalizeConfig } from "./lib/config.mjs";
 
 const example = process.argv.includes("--example");
 const configPath = example
@@ -33,7 +33,9 @@ try {
 }
 
 const entry = "src/gas/main.ts";
-const entryNames = exportedFunctionNames(readFileSync(entry, "utf8"));
+const entrySource = readFileSync(entry, "utf8");
+const entryNames = exportedFunctionNames(entrySource);
+const customFunctions = new Map(customFunctionDocs(entrySource).map((f) => [f.name, f]));
 if (entryNames.length === 0) {
   console.error(`No exported functions found in ${entry}.`);
   process.exit(1);
@@ -56,9 +58,14 @@ const result = await build({
 });
 
 // Apps Script only runs triggers and google.script.run calls for top-level
-// function declarations, so each exported function gets a stub.
+// function declarations, so each exported function gets a stub. Custom
+// functions keep their JSDoc and parameter names for the formula help.
 const stubs = entryNames
-  .map((n) => `function ${n}() { return NeuronixAddon.${n}.apply(null, arguments); }`)
+  .map((n) => {
+    const cf = customFunctions.get(n);
+    const call = `{ return NeuronixAddon.${n}.apply(null, arguments); }`;
+    return cf ? `\n${cf.doc}\nfunction ${n}(${cf.params.join(", ")}) ${call}` : `function ${n}() ${call}`;
+  })
   .join("\n");
 const code = `/** @OnlyCurrentDoc */\n${result.outputFiles[0].text}\n${stubs}\n`;
 writeFileSync("dist/Code.js", code);
@@ -72,7 +79,7 @@ const manifest = readFileSync("appsscript.template.json", "utf8").replaceAll(
 JSON.parse(manifest); // fail loudly if the template ever breaks
 writeFileSync("dist/appsscript.json", manifest);
 
-console.log(`Built dist/Code.js, dist/Sidebar.html, dist/appsscript.json (${entryNames.length} entry points).`);
+console.log(`Built dist/Code.js, dist/Sidebar.html, dist/appsscript.json (${entryNames.length} entry points, ${customFunctions.size} cell formulas).`);
 if (!example) {
   console.log("These files contain your API address. Do not commit or share them publicly.");
 }

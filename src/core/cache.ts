@@ -6,8 +6,9 @@ export const PART_CHARS = 80_000;
 /** Most parts one cached result may use. */
 export const MAX_PARTS = 20;
 
-export function cacheKey(dataset: DatasetId, ticker: string): string {
-  return `nx1:${dataset}:${ticker}`;
+/** Cache key of one ticker's answer; `signature` holds the request options. */
+export function cacheKey(dataset: DatasetId, ticker: string, signature = ""): string {
+  return `nx2:${dataset}:${ticker}${signature ? `:${signature}` : ""}`;
 }
 
 /**

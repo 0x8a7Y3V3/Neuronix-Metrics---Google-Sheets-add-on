@@ -3,14 +3,24 @@
 A Google Sheets add-on that brings Neuronix Metrics data into a spreadsheet as clean
 tables, with the cost of an import shown before it runs.
 
-**Status:** work in progress. Version 1 targets stock data through the public
-Neuronix Metrics REST API, using each analyst's own API key.
+**Status:** work in progress. It covers stock data through the public Neuronix
+Metrics REST API, using each analyst's own API key.
 
 ## What it does
 
-- Import datasets for a list of tickers into a sheet from a sidebar.
+- Import stock data for a list of tickers into a sheet from a sidebar:
+  - quotes and daily price history;
+  - company overview, ratios, financials (annual or quarterly), valuation and score;
+  - price and fundamental forecasts;
+  - news, sentiment and research.
 - Show an estimate of the API units an import will use before you run it.
-- Refresh an imported table in place.
+- Refresh an imported table in place, with the same options.
+- Cell formulas, once you turn them on in Settings:
+  - `=NEURONIX("AAPL", "pe_ratio")` gives one value, and a range of tickers gives one value each;
+  - `=NEURONIX_HISTORY("AAPL", "2024-01-01", "2024-12-31")` gives daily prices;
+  - `=NEURONIX_TABLE("AAPL", "financials", "quarterly")` gives any dataset as a table.
+- Check and preview portfolio holdings from a selected range. Analysing them is coming
+  soon and stays switched off until the API offers it.
 - Keep your API key in your own Google account's add-on storage, never in a cell.
 
 ## Repository layout

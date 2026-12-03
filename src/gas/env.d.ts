@@ -5,4 +5,6 @@ declare const __NEURONIX_CONFIG__: {
   apiBasePath: string;
   authHeader: string;
   authScheme: string;
+  /** Feature flag: send holdings for analysis (not offered by the API yet) */
+  holdingsAnalysis: boolean;
 };

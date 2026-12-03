@@ -67,7 +67,10 @@ function scalarContext(obj: Record<string, unknown>): Record<string, Cell> {
  * - an object whose only nested value is "data" is unwrapped;
  * - anything else gives a single row.
  */
-export function flattenResponse(data: unknown): FlatTable {
+export function flattenResponse(body: unknown): FlatTable {
+  // The API wraps answers as {schema_version, data, meta}: keep only data.
+  const data =
+    isPlainObject(body) && "data" in body && ("schema_version" in body || "meta" in body) ? body.data : body;
   if (isScalar(data)) return { columns: ["value"], rows: [{ value: data }] };
   if (Array.isArray(data)) {
     const rows = isObjectArray(data) ? data.map((o) => flattenObject(o)) : data.map((v) => ({ value: isScalar(v) ? v : asJsonCell(v) }));

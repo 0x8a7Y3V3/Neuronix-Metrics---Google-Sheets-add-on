@@ -81,6 +81,7 @@ export function fakeGas(respond: (url: string) => { status: number; body: unknow
   };
 
   const spreadsheet = {
+    getSpreadsheetTimeZone: () => "UTC",
     getSheets: () => sheets,
     getSheetByName: (n: string) => sheets.find((s) => s.name === n) ?? null,
     insertSheet: (n: string) => {
@@ -105,7 +106,11 @@ export function fakeGas(respond: (url: string) => { status: number; body: unknow
       }),
     },
     PropertiesService: { getUserProperties: () => userProps, getDocumentProperties: () => docProps },
-    Utilities: { sleep: () => undefined, getUuid: () => `id-${++uuid}` },
+    Utilities: {
+      sleep: () => undefined,
+      getUuid: () => `id-${++uuid}`,
+      formatDate: (d: Date) => d.toISOString().slice(0, 10),
+    },
     HtmlService: {
       createTemplateFromFile: () => {
         const t: Record<string, unknown> = {};

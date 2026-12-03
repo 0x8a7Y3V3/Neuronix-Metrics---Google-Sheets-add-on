@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportedFunctionNames, normalizeConfig } from "../scripts/lib/config.mjs";
+import { customFunctionDocs, exportedFunctionNames, normalizeConfig } from "../scripts/lib/config.mjs";
 
 describe("normalizeConfig", () => {
   it("accepts a minimal config and fills defaults", () => {
@@ -8,6 +8,7 @@ describe("normalizeConfig", () => {
       apiBasePath: "/api/v1",
       authHeader: "Authorization",
       authScheme: "Bearer",
+      holdingsAnalysis: false,
     });
   });
 
@@ -46,5 +47,28 @@ describe("exportedFunctionNames", () => {
   it("finds exported functions only", () => {
     const src = "export function onOpen() {}\nfunction helper() {}\nexport const x = 1;\nexport function a1(b) {}";
     expect(exportedFunctionNames(src)).toEqual(["onOpen", "a1"]);
+  });
+});
+
+describe("customFunctionDocs", () => {
+  it("finds exported functions tagged @customfunction with their parameter names", () => {
+    const src = [
+      "/**",
+      " * Adds.",
+      " * @customfunction",
+      " */",
+      "export function ADD(a: unknown, b?: unknown, ...rest: unknown[]): unknown {",
+      "  return 1;",
+      "}",
+      "/** Not a formula. */",
+      "export function helper(x: number): void {}",
+    ].join("\n");
+    const found = customFunctionDocs(src);
+    expect(found.map((f) => [f.name, f.params])).toEqual([["ADD", ["a", "b", "rest"]]]);
+    expect(found[0]?.doc).toContain("@customfunction");
+  });
+
+  it("rejects a non-boolean holdings flag", () => {
+    expect(() => normalizeConfig({ apiOrigin: "https://api.example.com", holdingsAnalysis: "yes" })).toThrow("true or false");
   });
 });

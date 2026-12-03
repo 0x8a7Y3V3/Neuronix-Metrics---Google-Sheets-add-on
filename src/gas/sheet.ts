@@ -1,7 +1,7 @@
 // Writes tables into the spreadsheet and remembers where they are, so they
 // can be refreshed. Each table's record is a document property: it holds the
 // dataset, tickers and location only, never a key or data.
-import type { Cell, DatasetId, TableData } from "../core";
+import type { Cell, DatasetId, Options, TableData } from "../core";
 import { a1, extraArea, leftoverArea, type Rect } from "./geometry";
 import { UserError } from "./settings";
 
@@ -11,6 +11,8 @@ export interface TableRecord {
   rect: Rect;
   dataset: DatasetId;
   tickers: string[];
+  /** Checked dataset options; absent in records from before options existed */
+  options?: Options;
   updatedAt: number;
 }
 
@@ -125,6 +127,7 @@ export function placeNew(
   dataset: DatasetId,
   label: string,
   tickers: string[],
+  options: Options,
   destination: "new-sheet" | "active-cell",
   confirm: boolean,
 ): PlaceResult {
@@ -145,7 +148,15 @@ export function placeNew(
   }
   write(sheet, rect, values);
   if (destination === "new-sheet") sheet.setFrozenRows(2);
-  const record: TableRecord = { id: Utilities.getUuid(), sheetId: sheet.getSheetId(), rect, dataset, tickers, updatedAt: Date.now() };
+  const record: TableRecord = {
+    id: Utilities.getUuid(),
+    sheetId: sheet.getSheetId(),
+    rect,
+    dataset,
+    tickers,
+    options,
+    updatedAt: Date.now(),
+  };
   saveRecord(record);
   return { id: record.id, location: `${sheet.getName()}!${a1(rect)}` };
 }

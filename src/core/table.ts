@@ -1,5 +1,6 @@
-import type { DatasetDef } from "./datasets";
-import { flattenResponse, type FlatTable } from "./flatten";
+import type { DatasetDef, Options } from "./datasets";
+import type { FlatTable } from "./flatten";
+import { describeOptions } from "./options";
 import type { Cell } from "./types";
 
 export type TickerStatusCode = "ok" | "cached" | "not-found" | "error" | "not-fetched";
@@ -64,9 +65,10 @@ export function buildTable(
   dataset: DatasetDef,
   entries: Array<{ status: TickerStatus; data?: unknown }>,
   fetchedAtMs: number,
+  opts: Options = {},
 ): TableData {
   const flats: Array<FlatTable | null> = entries.map((e) =>
-    e.data !== undefined && (e.status.status === "ok" || e.status.status === "cached") ? flattenResponse(e.data) : null,
+    e.data !== undefined && (e.status.status === "ok" || e.status.status === "cached") ? dataset.shape(e.data, opts) : null,
   );
 
   const seen = new Set<string>();
@@ -83,6 +85,8 @@ export function buildTable(
     const lead: Cell[] = [cleanCell(e.status.ticker), cleanCell(statusText(e.status))];
     if (flat && flat.rows.length > 0) {
       for (const r of flat.rows) rows.push([...lead, ...kept.map((c) => cleanCell(r[c] ?? null))]);
+    } else if (flat) {
+      rows.push([lead[0] ?? null, cleanCell("ok (no rows)"), ...kept.map(() => null)]);
     } else {
       rows.push([...lead, ...kept.map(() => null)]);
     }
@@ -91,8 +95,9 @@ export function buildTable(
   const notes: string[] = [];
   if (cols.length > kept.length) notes.push(`${cols.length - kept.length} columns left out`);
   if (rows.length > MAX_ROWS) notes.push(`${rows.length - MAX_ROWS} rows left out`);
+  const described = describeOptions(dataset, opts);
   const caption =
-    `Neuronix Metrics · ${dataset.label} · fetched ${formatUtc(fetchedAtMs)}` +
+    `Neuronix Metrics · ${dataset.label}${described ? ` (${described})` : ""} · fetched ${formatUtc(fetchedAtMs)}` +
     (notes.length ? ` · ${notes.join(", ")}` : "");
 
   return { caption, header: ["ticker", "status", ...kept.map(dataColumnName)], rows: rows.slice(0, MAX_ROWS) };

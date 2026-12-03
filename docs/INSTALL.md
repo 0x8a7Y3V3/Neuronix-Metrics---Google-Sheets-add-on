@@ -36,6 +36,20 @@ Open **Neuronix Metrics > Settings**, paste your API key and press **Connect**. 
 checked with one small request and stored in your own Google account's storage for this
 script. It is never written into the spreadsheet.
 
+## 4. Cell formulas (optional)
+
+Formulas are off until you tick **Allow cell formulas in this spreadsheet** in Settings.
+They use your key and your units. Google runs them with the spreadsheet owner's stored
+key even when a collaborator's edit makes them recalculate, so turn them on only in
+spreadsheets you own. Results are cached for up to six hours (quotes for five minutes),
+so a recalculation does not spend units again.
+
+| Formula | Gives |
+| --- | --- |
+| `=NEURONIX(ticker, field, [dataset])` | One value. `ticker` may be a range of up to 50 tickers. With no dataset, price fields come from the quote and the rest from ratios. An unknown field lists the fields there are. |
+| `=NEURONIX_HISTORY(ticker, [start], [end])` | Daily prices with a header row. Dates may be cells or `YYYY-MM-DD`; the default is the last year. |
+| `=NEURONIX_TABLE(ticker, dataset, [options…])` | Any dataset as a table, with options in the order the sidebar shows them. |
+
 ## Manual test checklist
 
 - [ ] A valid key shows "connected"; a wrong key shows an error and is not saved.
@@ -47,6 +61,14 @@ script. It is never written into the spreadsheet.
 - [ ] **Tables > Refresh** fetches again and updates the time in the caption; **Forget**
       removes the table from the list without touching the sheet.
 - [ ] A collaborator who has not connected a key sees the data but cannot refresh it.
+- [ ] **Price history** for one ticker over a month includes both the first and the last day.
+- [ ] **Financials** shows one row per period, and **Quarterly** gives quarters.
+- [ ] **Sentiment**, **Price forecast** and **Research** each show something sensible for every
+      choice under "Show".
+- [ ] With formulas on, `=NEURONIX("AAPL","pe_ratio")` and `=NEURONIX("AAPL","price")` give
+      numbers, a range of tickers fills a column, and `=NEURONIX("AAPL","nope")` lists fields.
+- [ ] **Holdings**: select a range with `ticker` and `weight` headers and press
+      **Check holdings**; the preview and any warnings match the sheet.
 - [ ] If every request fails with status 403, or with an answer that is not JSON, a firewall
       or bot protection in front of the API is probably blocking Google's servers. Note the
       exact message.

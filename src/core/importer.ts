@@ -1,7 +1,8 @@
 import { cacheKey, readCached, writeCached } from "./cache";
-import { getDataset } from "./datasets";
+import { getDataset, type DatasetDef, type Options } from "./datasets";
 import { cacheGet, fetchAll, now } from "./effects";
 import { fetchMany, loadPacer, savePacer } from "./fetcher";
+import { requestSignature } from "./options";
 import { classifyResponse, datasetRequest, probeRequest } from "./request";
 import { buildTable, type TableData, type TickerStatus } from "./table";
 import type { DatasetId, Quota, Runtime, Step } from "./types";
@@ -9,6 +10,8 @@ import type { DatasetId, Quota, Runtime, Step } from "./types";
 export interface ImportRequest {
   dataset: DatasetId;
   tickers: string[];
+  /** Checked options (see normalizeOptions); view options included */
+  options?: Options;
   /** Ignore recent results in the cache and fetch everything again (refresh) */
   fresh?: boolean;
 }
@@ -19,8 +22,8 @@ export interface Plan {
   tickers: number;
   cached: number;
   toFetch: number;
-  /** Units the import will use; null when the dataset's price is not known */
-  units: number | null;
+  /** Units the import will use */
+  units: number;
   chunks: number;
   minutes: number;
   warnings: string[];
@@ -31,10 +34,15 @@ export interface ChunkResult {
   next: number;
   done: boolean;
   fatal?: { code: string; message: string };
-  /** Units used by this chunk; null when the dataset's price is not known */
-  unitsUsed: number | null;
+  /** Units used by this chunk */
+  unitsUsed: number;
   /** Units left, as last reported by the API in this chunk */
   quota?: Quota;
+}
+
+function keyFor(ds: DatasetDef, req: ImportRequest): (ticker: string) => string {
+  const sig = requestSignature(ds, req.options ?? {});
+  return (t) => cacheKey(ds.id, t, sig);
 }
 
 export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
@@ -43,13 +51,10 @@ export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
   if (req.tickers.length > rt.limits.maxTickers) {
     throw new Error(`An import takes at most ${rt.limits.maxTickers} tickers.`);
   }
-  const heads = req.fresh ? [] : yield* cacheGet(req.tickers.map((t) => cacheKey(ds.id, t)));
+  const heads = req.fresh ? [] : yield* cacheGet(req.tickers.map(keyFor(ds, req)));
   const cached = heads.filter((h) => typeof h === "string").length;
   const toFetch = req.tickers.length - cached;
   const warnings: string[] = [];
-  if (ds.unitsPerTicker === null) {
-    warnings.push(`The unit price of ${ds.label} is not published yet, so the estimate leaves it out.`);
-  }
   const minutes = Math.ceil(toFetch / rt.limits.maxRequestsPerMinute);
   if (minutes > 1) warnings.push(`This takes about ${minutes} minutes because of the API's rate limit.`);
   return {
@@ -58,7 +63,7 @@ export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
     tickers: req.tickers.length,
     cached,
     toFetch,
-    units: ds.unitsPerTicker === null ? null : toFetch * ds.unitsPerTicker,
+    units: toFetch * ds.unitsPerTicker,
     chunks: Math.ceil(req.tickers.length / rt.limits.chunkSize),
     minutes,
     warnings,
@@ -69,7 +74,7 @@ export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
 export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): Step<ChunkResult> {
   const ds = getDataset(req.dataset);
   const slice = req.tickers.slice(offset, offset + rt.limits.chunkSize);
-  const keys = slice.map((t) => cacheKey(ds.id, t));
+  const keys = slice.map(keyFor(ds, req));
   const statuses: TickerStatus[] = slice.map((ticker) => ({ ticker, status: "not-fetched" }));
 
   const reads = req.fresh ? keys.map(() => ({ hit: false as const })) : yield* readCached(keys);
@@ -86,7 +91,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
     const history = yield* loadPacer();
     const outcomes = yield* fetchMany(
       rt,
-      misses.map((i) => datasetRequest(rt.client, rt.key, ds, slice[i] as string)),
+      misses.map((i) => datasetRequest(rt.client, rt.key, ds, slice[i] as string, req.options)),
       history,
     );
     yield* savePacer(history);
@@ -122,7 +127,7 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
     next,
     done: next >= req.tickers.length || fatal !== undefined,
     fatal,
-    unitsUsed: ds.unitsPerTicker === null ? null : fetchedOk * ds.unitsPerTicker,
+    unitsUsed: fetchedOk * ds.unitsPerTicker,
     ...(quota ? { quota } : {}),
   };
 }
@@ -134,7 +139,8 @@ export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): S
 export function* assembleTable(rt: Runtime, req: ImportRequest, statuses: TickerStatus[]): Step<TableData> {
   const ds = getDataset(req.dataset);
   const good = statuses.map((s, i) => (s.status === "ok" || s.status === "cached" ? i : -1)).filter((i) => i >= 0);
-  const reads = yield* readCached(good.map((i) => cacheKey(ds.id, (statuses[i] as TickerStatus).ticker)));
+  const key = keyFor(ds, req);
+  const reads = yield* readCached(good.map((i) => key((statuses[i] as TickerStatus).ticker)));
 
   const data = new Map<number, unknown>();
   const lost: number[] = [];
@@ -149,7 +155,7 @@ export function* assembleTable(rt: Runtime, req: ImportRequest, statuses: Ticker
     const history = yield* loadPacer();
     const outcomes = yield* fetchMany(
       rt,
-      lost.map((i) => datasetRequest(rt.client, rt.key, ds, (statuses[i] as TickerStatus).ticker)),
+      lost.map((i) => datasetRequest(rt.client, rt.key, ds, (statuses[i] as TickerStatus).ticker, req.options)),
       history,
     );
     yield* savePacer(history);
@@ -162,7 +168,7 @@ export function* assembleTable(rt: Runtime, req: ImportRequest, statuses: Ticker
   }
 
   const t = yield* now();
-  return buildTable(ds, finalStatuses.map((status, i) => ({ status, data: data.get(i) })), t);
+  return buildTable(ds, finalStatuses.map((status, i) => ({ status, data: data.get(i) })), t, req.options);
 }
 
 export interface ConnectionCheck {
