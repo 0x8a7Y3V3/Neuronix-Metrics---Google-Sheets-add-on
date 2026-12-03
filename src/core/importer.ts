@@ -1,0 +1,185 @@
+import { cacheKey, readCached, writeCached } from "./cache";
+import { getDataset } from "./datasets";
+import { cacheGet, fetchAll, now } from "./effects";
+import { fetchMany, loadPacer, savePacer } from "./fetcher";
+import { classifyResponse, datasetRequest, probeRequest } from "./request";
+import { buildTable, type TableData, type TickerStatus } from "./table";
+import type { DatasetId, Runtime, Step } from "./types";
+
+export interface ImportRequest {
+  dataset: DatasetId;
+  tickers: string[];
+}
+
+export interface Plan {
+  dataset: DatasetId;
+  label: string;
+  tickers: number;
+  cached: number;
+  toFetch: number;
+  /** Units the import will use; null when the dataset's price is not known */
+  units: number | null;
+  chunks: number;
+  minutes: number;
+  warnings: string[];
+}
+
+export interface ChunkResult {
+  statuses: TickerStatus[];
+  next: number;
+  done: boolean;
+  fatal?: { code: string; message: string };
+  /** Units used by this chunk; null when the dataset's price is not known */
+  unitsUsed: number | null;
+}
+
+export function* planImport(rt: Runtime, req: ImportRequest): Step<Plan> {
+  const ds = getDataset(req.dataset);
+  if (req.tickers.length === 0) throw new Error("Add at least one ticker.");
+  if (req.tickers.length > rt.limits.maxTickers) {
+    throw new Error(`An import takes at most ${rt.limits.maxTickers} tickers.`);
+  }
+  const heads = yield* cacheGet(req.tickers.map((t) => cacheKey(ds.id, t)));
+  const cached = heads.filter((h) => typeof h === "string").length;
+  const toFetch = req.tickers.length - cached;
+  const warnings: string[] = [];
+  if (ds.unitsPerTicker === null) {
+    warnings.push(`The unit price of ${ds.label} is not published yet, so the estimate leaves it out.`);
+  }
+  const minutes = Math.ceil(toFetch / rt.limits.maxRequestsPerMinute);
+  if (minutes > 1) warnings.push(`This takes about ${minutes} minutes because of the API's rate limit.`);
+  return {
+    dataset: ds.id,
+    label: ds.label,
+    tickers: req.tickers.length,
+    cached,
+    toFetch,
+    units: ds.unitsPerTicker === null ? null : toFetch * ds.unitsPerTicker,
+    chunks: Math.ceil(req.tickers.length / rt.limits.chunkSize),
+    minutes,
+    warnings,
+  };
+}
+
+/** Fetches one chunk of tickers into the per-user cache and reports their status. */
+export function* importChunk(rt: Runtime, req: ImportRequest, offset: number): Step<ChunkResult> {
+  const ds = getDataset(req.dataset);
+  const slice = req.tickers.slice(offset, offset + rt.limits.chunkSize);
+  const keys = slice.map((t) => cacheKey(ds.id, t));
+  const statuses: TickerStatus[] = slice.map((ticker) => ({ ticker, status: "not-fetched" }));
+
+  const reads = yield* readCached(keys);
+  const misses: number[] = [];
+  reads.forEach((r, i) => {
+    if (r.hit) statuses[i] = { ticker: slice[i] as string, status: "cached" };
+    else misses.push(i);
+  });
+
+  let fatal: ChunkResult["fatal"];
+  let fetchedOk = 0;
+  if (misses.length > 0) {
+    const history = yield* loadPacer();
+    const outcomes = yield* fetchMany(
+      rt,
+      misses.map((i) => datasetRequest(rt.client, rt.key, ds, slice[i] as string)),
+      history,
+    );
+    yield* savePacer(history);
+
+    for (let j = 0; j < outcomes.length; j++) {
+      const i = misses[j] as number;
+      const ticker = slice[i] as string;
+      const o = outcomes[j];
+      if (!o) continue;
+      if (o.kind === "ok") {
+        fetchedOk++;
+        const kept = yield* writeCached(keys[i] as string, o.data, ds.ttlSeconds);
+        statuses[i] = kept
+          ? { ticker, status: "ok" }
+          : { ticker, status: "error", message: "The answer is too large for the add-on." };
+      } else if (o.kind === "not-found") {
+        statuses[i] = { ticker, status: "not-found" };
+      } else if (o.kind === "auth" || o.kind === "quota") {
+        fatal = { code: o.kind === "auth" ? o.code : "quota", message: o.message };
+        statuses[i] = { ticker, status: "not-fetched", message: o.message };
+      } else if (o.kind === "error") {
+        statuses[i] = { ticker, status: "error", message: o.message };
+      } else {
+        statuses[i] = { ticker, status: "not-fetched", message: "stopped" };
+      }
+    }
+  }
+
+  const next = offset + slice.length;
+  return {
+    statuses,
+    next,
+    done: next >= req.tickers.length || fatal !== undefined,
+    fatal,
+    unitsUsed: ds.unitsPerTicker === null ? null : fetchedOk * ds.unitsPerTicker,
+  };
+}
+
+/**
+ * Builds the final table from the cache. A result the cache has dropped in the
+ * meantime is fetched again, which is rare and costs its units once more.
+ */
+export function* assembleTable(rt: Runtime, req: ImportRequest, statuses: TickerStatus[]): Step<TableData> {
+  const ds = getDataset(req.dataset);
+  const good = statuses.map((s, i) => (s.status === "ok" || s.status === "cached" ? i : -1)).filter((i) => i >= 0);
+  const reads = yield* readCached(good.map((i) => cacheKey(ds.id, (statuses[i] as TickerStatus).ticker)));
+
+  const data = new Map<number, unknown>();
+  const lost: number[] = [];
+  reads.forEach((r, k) => {
+    const i = good[k] as number;
+    if (r.hit) data.set(i, r.data);
+    else lost.push(i);
+  });
+
+  const finalStatuses = statuses.slice();
+  if (lost.length > 0) {
+    const history = yield* loadPacer();
+    const outcomes = yield* fetchMany(
+      rt,
+      lost.map((i) => datasetRequest(rt.client, rt.key, ds, (statuses[i] as TickerStatus).ticker)),
+      history,
+    );
+    yield* savePacer(history);
+    outcomes.forEach((o, k) => {
+      const i = lost[k] as number;
+      const ticker = (statuses[i] as TickerStatus).ticker;
+      if (o.kind === "ok") data.set(i, o.data);
+      else finalStatuses[i] = { ticker, status: "error", message: "Could not be read again; run the import again." };
+    });
+  }
+
+  const t = yield* now();
+  return buildTable(ds, finalStatuses.map((status, i) => ({ status, data: data.get(i) })), t);
+}
+
+export interface ConnectionCheck {
+  ok: boolean;
+  message: string;
+}
+
+/** One request that tells whether the key is accepted. */
+export function* testConnection(rt: Runtime): Step<ConnectionCheck> {
+  const [res] = yield* fetchAll([probeRequest(rt.client, rt.key)]);
+  const o = classifyResponse(res ?? { status: 0, headers: {}, body: "" }, rt.key);
+  switch (o.kind) {
+    case "ok":
+    case "not-found":
+      return { ok: true, message: "Connected. The key was accepted." };
+    case "quota":
+      return { ok: true, message: "Connected, but this key has no units left this month." };
+    case "auth":
+      return { ok: false, message: o.message };
+    case "retry":
+      return o.reason === "rate-limit"
+        ? { ok: true, message: "Connected, but the API is rate limiting this key right now." }
+        : { ok: false, message: "Could not reach the API. Try again in a minute." };
+    case "error":
+      return { ok: false, message: o.message };
+  }
+}
